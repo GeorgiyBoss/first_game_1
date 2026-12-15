@@ -1,0 +1,13 @@
+[gd_scene format=3 uid="uid://d5vnd5f63i7j"]
+
+[ext_resource type="Script" uid="uid://u1ig6ud3cs0o" path="res://scripts/creature.gd" id="1_upmfi"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_uxuua"]
+
+[node name="Creature" type="RigidBody2D" unique_id=587915265]
+contact_monitor = true
+max_contacts_reported = 4
+script = ExtResource("1_upmfi")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1541497156]
+shape = SubResource("RectangleShape2D_uxuua")

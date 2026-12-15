@@ -1,0 +1,35 @@
+[gd_scene format=3 uid="uid://v75g7fa6d4d2"]
+
+[ext_resource type="Script" uid="uid://bln8w3oas4gu3" path="res://scripts/game_arena.gd" id="1_2xdjh"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_a1nvs"]
+size = Vector2(800, 40)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_2xdjh"]
+size = Vector2(40, 1150)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_pwy2h"]
+size = Vector2(40, 1150)
+
+[node name="GameArena" type="Node2D" unique_id=1000400270]
+script = ExtResource("1_2xdjh")
+
+[node name="Background" type="ColorRect" parent="." unique_id=753964917]
+z_index = -1
+offset_right = 1000.0
+offset_bottom = 1920.0
+color = Color(0.03137255, 0.105882354, 0.2, 1)
+
+[node name="Walls" type="StaticBody2D" parent="." unique_id=1320475288]
+
+[node name="Floor" type="CollisionShape2D" parent="Walls" unique_id=389763229]
+position = Vector2(540, 1600)
+shape = SubResource("RectangleShape2D_a1nvs")
+
+[node name="LeftWall" type="CollisionShape2D" parent="Walls" unique_id=1297958324]
+position = Vector2(100, 1025)
+shape = SubResource("RectangleShape2D_2xdjh")
+
+[node name="RightWall" type="CollisionShape2D" parent="Walls" unique_id=1170894908]
+position = Vector2(980, 1025)
+shape = SubResource("RectangleShape2D_pwy2h")
