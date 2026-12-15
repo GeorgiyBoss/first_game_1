@@ -75,3 +75,21 @@ theme_override_font_sizes/font_size = 36
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 36
+
+[node name="BestScoreLabel" type="Label" parent="UI" unique_id=581463009]
+offset_left = 40.0
+offset_top = 115.0
+offset_right = 210.0
+offset_bottom = 165.0
+theme_override_colors/font_color = Color(0.5019608, 0.84705883, 1, 1)
+theme_override_font_sizes/font_size = 36
+text = "Рекорд: 0"
+
+[node name="PearlsLabel" type="Label" parent="UI" unique_id=999017724]
+offset_left = 40.0
+offset_top = 170.0
+offset_right = 219.0
+offset_bottom = 220.0
+theme_override_colors/font_color = Color(1, 0.8352941, 0.30980393, 1)
+theme_override_font_sizes/font_size = 36
+text = "Жемчуг: 0"

@@ -11,3 +11,5 @@ script = ExtResource("1_upmfi")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1541497156]
 shape = SubResource("RectangleShape2D_uxuua")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=1128045160]
