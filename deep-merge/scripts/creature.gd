@@ -5,6 +5,7 @@ signal merged(pos: Vector2, next_level: int)
 
 @export var level: int = 0
 var is_merging: bool = false
+var age: float = 0.0
 
 # Радиусы и цвета для всех 11 уровней (от Планктона до Кита)
 const RADII = [28, 38, 50, 64, 80, 98, 118, 140, 165, 192, 220]
@@ -24,6 +25,9 @@ const COLORS = [
 
 @onready var collision_shape: CollisionShape2D = $CollisionShape2D
 
+func _process(delta: float) -> void:
+	age += delta
+	
 func _ready() -> void:
 	# Создаем уникальную форму для каждого шара, чтобы они не меняли размер друг другу
 	var circle = CircleShape2D.new()

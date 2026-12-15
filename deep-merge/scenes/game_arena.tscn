@@ -33,3 +33,22 @@ shape = SubResource("RectangleShape2D_2xdjh")
 [node name="RightWall" type="CollisionShape2D" parent="Walls" unique_id=1170894908]
 position = Vector2(980, 1025)
 shape = SubResource("RectangleShape2D_pwy2h")
+
+[node name="UI" type="CanvasLayer" parent="." unique_id=375704185]
+
+[node name="ScoreLabel" type="Label" parent="UI" unique_id=164551911]
+offset_left = 40.0
+offset_top = 40.0
+offset_right = 101.0
+offset_bottom = 63.0
+theme_override_font_sizes/font_size = 56
+text = "Очки: 0"
+
+[node name="RestartButton" type="Button" parent="UI" unique_id=1093327639]
+visible = false
+offset_left = 340.0
+offset_top = 900.0
+offset_right = 740.0
+offset_bottom = 1020.0
+theme_override_font_sizes/font_size = 52
+text = "Играть заново"
