@@ -41,6 +41,11 @@ func _ready() -> void:
 	circle.radius = r
 	collision_shape.shape = circle
 	body_entered.connect(_on_body_entered)
+	# Настраиваем лёгкую упругость (отскок)
+	var mat = PhysicsMaterial.new()
+	mat.bounce = 0.1      # Сила отскока: 0.2 — мягко, 0.4 — попрыгучее
+	mat.friction = 0.25   # Лёгкое скольжение, чтобы шары мягко скатывались друг с друга
+	physics_material_override = mat
 
 	# Пробуем загрузить спрайт res://assets/creatures/0.png ... 10.png
 	var path = "res://assets/creatures/%d.png" % level
@@ -49,7 +54,7 @@ func _ready() -> void:
 		sprite.texture = tex
 		var max_side = max(tex.get_width(), tex.get_height())
 		# Масштабируем картинку ровно под диаметр коллайдера (+5% запаса на мягкие края)
-		var s = (r * 2.1) / max_side
+		var s = (r * 2.55) / max_side
 		base_sprite_scale = Vector2(s, s)
 		has_sprite = true
 		
@@ -86,3 +91,36 @@ func _on_body_entered(body: Node) -> void:
 				merged.emit(mid_pos, level + 1)
 				body.queue_free()
 				queue_free()
+	# Если удар ощутимый и слияния не случилось — слегка сплющиваем пузырёк
+	if not is_merging and linear_velocity.length() > 140.0:
+		_play_bounce_squash()
+
+func _play_bounce_squash() -> void:
+	var tween = create_tween()
+	if has_sprite:
+		tween.tween_property(sprite, "scale", base_sprite_scale * Vector2(1.12, 0.88), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tween.tween_property(sprite, "scale", base_sprite_scale, 0.12).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	else:
+		tween.tween_property(self, "visual_scale", Vector2(1.12, 0.88), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tween.tween_property(self, "visual_scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
+	var r = RADII[level]
+	var pos = state.transform.origin
+	var vel = state.linear_velocity
+	
+	# Не даём вылететь за левую и правую стенки аквариума (даже выше его края)
+	if pos.x < 120.0 + r:
+		pos.x = 120.0 + r
+		vel.x = abs(vel.x) * 0.5
+	elif pos.x > 960.0 - r:
+		pos.x = 960.0 - r
+		vel.x = -abs(vel.x) * 0.5
+		
+	# Невидимый потолок, чтобы шары не улетали за верхний край экрана
+	if pos.y < 320.0 + r:
+		pos.y = 320.0 + r
+		vel.y = abs(vel.y) * 0.3
+		
+	state.transform.origin = pos
+	state.linear_velocity = vel
