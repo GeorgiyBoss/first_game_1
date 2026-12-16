@@ -11,13 +11,13 @@ const DANGER_Y = 500.0
 
 # Вертикальные границы рабочей зоны касания (защита от случайных бросков по UI)
 const PLAY_AREA_TOP = 200.0
-const PLAY_AREA_BOTTOM = 1620.0
+const PLAY_AREA_BOTTOM = 1595.0
 
 const POINTS = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
 const PEARL_REWARDS = [0, 0, 0, 0, 0, 0, 1, 2, 3, 5, 10]
 
 # Настройки скорости падения (множитель гравитации)
-const FALL_SPEED_NAMES = ["Медленно", "Обычная", "Быстро"]
+const FALL_SPEED_KEYS = ["SPEED_SLOW", "SPEED_NORMAL", "SPEED_FAST"]
 const FALL_SPEED_SCALES = [0.7, 1.0, 1.4]
 
 const SAVE_PATH = "user://savegame.cfg"
@@ -42,6 +42,7 @@ var ad_pearls_timestamps: Array[float] = []
 @onready var pearls_label: Label = $UI/PearlsLabel
 @onready var score_label: Label = $UI/ScoreLabel
 @onready var restart_button: Button = $UI/RestartButton
+@onready var boosters_bar: HBoxContainer = $UI/BoostersBar
 @onready var whirlpool_btn: Button = $UI/BoostersBar/WhirlpoolBtn
 @onready var lightning_btn: Button = $UI/BoostersBar/LightningBtn
 @onready var geyser_btn: Button = $UI/BoostersBar/GeyserBtn
@@ -70,15 +71,22 @@ var settings_btn: Button
 var pause_btn: Button
 var free_pearls_btn: Button
 var settings_overlay: ColorRect
+var settings_title: Label
 var sound_btn: Button
 var vibration_btn: Button
 var speed_btn: Button
+var lang_btn: Button
+var close_settings_btn: Button
 var pause_overlay: ColorRect
+var pause_title: Label
+var resume_btn: Button
+var pause_restart_btn: Button
 var gameover_overlay: ColorRect
 var gameover_title: Label
 var gameover_stats: Label
 var revive_ad_button: Button
 var revive_button: Button
+var go_restart_btn: Button
 
 func _ready() -> void:
 	_load_progress()
@@ -88,15 +96,25 @@ func _ready() -> void:
 	lightning_btn.pressed.connect(_on_lightning_pressed)
 	geyser_btn.pressed.connect(_on_geyser_pressed)
 	
+	_layout_bottom_ui()
 	_build_extra_ui()
 	_style_all_buttons()
+	_refresh_texts()
 	
 	current_level = randi_range(0, 3)
 	next_level = randi_range(0, 3)
-	_update_booster_buttons()
-	_update_free_pearls_button()
 	
 	AdsManager.show_banner()
+
+func _layout_bottom_ui() -> void:
+	if boosters_bar:
+		boosters_bar.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		boosters_bar.position = Vector2(WALL_LEFT, 1690.0)
+		boosters_bar.size = Vector2(WALL_RIGHT - WALL_LEFT, 92.0)
+		boosters_bar.add_theme_constant_override("separation", 18)
+		for btn in [whirlpool_btn, lightning_btn, geyser_btn]:
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 func _apply_glass_button(btn: Button, accent: Color, radius: int = 20, font_size: int = 28) -> void:
 	var normal = StyleBoxFlat.new()
@@ -145,7 +163,6 @@ func _style_all_buttons() -> void:
 func _build_extra_ui() -> void:
 	# 1. Верхние кнопки: Настройки, Пауза и +Жемчуг за рекламу
 	settings_btn = Button.new()
-	settings_btn.text = "Настройки"
 	settings_btn.position = Vector2(510, 52)
 	settings_btn.size = Vector2(165, 70)
 	settings_btn.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -153,7 +170,6 @@ func _build_extra_ui() -> void:
 	$UI.add_child(settings_btn)
 
 	pause_btn = Button.new()
-	pause_btn.text = "Пауза"
 	pause_btn.position = Vector2(690, 52)
 	pause_btn.size = Vector2(135, 70)
 	pause_btn.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -184,49 +200,52 @@ func _build_extra_ui() -> void:
 	$UI.add_child(settings_overlay)
 
 	var settings_card = Panel.new()
-	settings_card.position = Vector2(165, 520)
-	settings_card.size = Vector2(750, 650)
+	settings_card.position = Vector2(165, 460)
+	settings_card.size = Vector2(750, 730)
 	settings_card.add_theme_stylebox_override("panel", card_style)
 	settings_overlay.add_child(settings_card)
 
-	var settings_title = Label.new()
-	settings_title.text = "НАСТРОЙКИ"
-	settings_title.position = Vector2(0, 40)
-	settings_title.size = Vector2(750, 70)
+	settings_title = Label.new()
+	settings_title.position = Vector2(0, 35)
+	settings_title.size = Vector2(750, 65)
 	settings_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	settings_title.add_theme_font_size_override("font_size", 48)
+	settings_title.add_theme_font_size_override("font_size", 46)
 	settings_card.add_child(settings_title)
 
 	sound_btn = Button.new()
-	sound_btn.position = Vector2(105, 145)
-	sound_btn.size = Vector2(540, 92)
+	sound_btn.position = Vector2(105, 130)
+	sound_btn.size = Vector2(540, 88)
 	sound_btn.pressed.connect(_on_sound_toggled)
 	_apply_glass_button(sound_btn, Color(0.25, 0.78, 1.0), 22, 32)
 	settings_card.add_child(sound_btn)
 
 	vibration_btn = Button.new()
-	vibration_btn.position = Vector2(105, 260)
-	vibration_btn.size = Vector2(540, 92)
+	vibration_btn.position = Vector2(105, 235)
+	vibration_btn.size = Vector2(540, 88)
 	vibration_btn.pressed.connect(_on_vibration_toggled)
 	_apply_glass_button(vibration_btn, Color(0.25, 0.78, 1.0), 22, 32)
 	settings_card.add_child(vibration_btn)
 
 	speed_btn = Button.new()
-	speed_btn.position = Vector2(105, 375)
-	speed_btn.size = Vector2(540, 92)
+	speed_btn.position = Vector2(105, 340)
+	speed_btn.size = Vector2(540, 88)
 	speed_btn.pressed.connect(_on_fall_speed_pressed)
 	_apply_glass_button(speed_btn, Color(0.2, 0.85, 0.7), 22, 32)
 	settings_card.add_child(speed_btn)
 
-	var close_settings_btn = Button.new()
-	close_settings_btn.text = "Закрыть"
-	close_settings_btn.position = Vector2(175, 515)
+	lang_btn = Button.new()
+	lang_btn.position = Vector2(105, 445)
+	lang_btn.size = Vector2(540, 88)
+	lang_btn.pressed.connect(_on_language_pressed)
+	_apply_glass_button(lang_btn, Color(0.55, 0.65, 1.0), 22, 32)
+	settings_card.add_child(lang_btn)
+
+	close_settings_btn = Button.new()
+	close_settings_btn.position = Vector2(175, 585)
 	close_settings_btn.size = Vector2(400, 90)
 	close_settings_btn.pressed.connect(_on_settings_toggled)
 	_apply_glass_button(close_settings_btn, Color(1.0, 0.78, 0.22), 22, 34)
 	settings_card.add_child(close_settings_btn)
-
-	_update_settings_buttons()
 
 	# 3. Оверлей Паузы
 	pause_overlay = ColorRect.new()
@@ -242,24 +261,21 @@ func _build_extra_ui() -> void:
 	pause_card.add_theme_stylebox_override("panel", card_style)
 	pause_overlay.add_child(pause_card)
 
-	var pause_title = Label.new()
-	pause_title.text = "ПАУЗА"
+	pause_title = Label.new()
 	pause_title.position = Vector2(0, 45)
 	pause_title.size = Vector2(700, 70)
 	pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pause_title.add_theme_font_size_override("font_size", 52)
 	pause_card.add_child(pause_title)
 
-	var resume_btn = Button.new()
-	resume_btn.text = "Продолжить"
+	resume_btn = Button.new()
 	resume_btn.position = Vector2(120, 160)
 	resume_btn.size = Vector2(460, 95)
 	resume_btn.pressed.connect(_on_pause_toggled)
 	_apply_glass_button(resume_btn, Color(0.2, 0.85, 0.7), 22, 34)
 	pause_card.add_child(resume_btn)
 
-	var pause_restart_btn = Button.new()
-	pause_restart_btn.text = "Начать заново"
+	pause_restart_btn = Button.new()
 	pause_restart_btn.position = Vector2(120, 285)
 	pause_restart_btn.size = Vector2(460, 95)
 	pause_restart_btn.pressed.connect(_on_restart_pressed)
@@ -280,7 +296,6 @@ func _build_extra_ui() -> void:
 	gameover_overlay.add_child(go_card)
 
 	gameover_title = Label.new()
-	gameover_title.text = "ИГРА ОКОНЧЕНА"
 	gameover_title.position = Vector2(0, 35)
 	gameover_title.size = Vector2(750, 75)
 	gameover_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -295,7 +310,6 @@ func _build_extra_ui() -> void:
 	go_card.add_child(gameover_stats)
 
 	revive_ad_button = Button.new()
-	revive_ad_button.text = "Продолжить (Реклама)"
 	revive_ad_button.position = Vector2(125, 315)
 	revive_ad_button.size = Vector2(500, 95)
 	revive_ad_button.pressed.connect(_on_revive_ad_pressed)
@@ -309,20 +323,44 @@ func _build_extra_ui() -> void:
 	_apply_glass_button(revive_button, Color(1.0, 0.78, 0.22), 22, 32)
 	go_card.add_child(revive_button)
 
-	var go_restart_btn = Button.new()
-	go_restart_btn.text = "Играть снова"
+	go_restart_btn = Button.new()
 	go_restart_btn.position = Vector2(125, 555)
 	go_restart_btn.size = Vector2(500, 95)
 	go_restart_btn.pressed.connect(_on_restart_pressed)
 	_apply_glass_button(go_restart_btn, Color(0.25, 0.75, 1.0), 22, 34)
 	go_card.add_child(go_restart_btn)
 
+func _refresh_texts() -> void:
+	score_label.text = Lang.t("SCORE") + ": " + str(score)
+	best_score_label.text = Lang.t("BEST") + ": " + str(best_score)
+	pearls_label.text = Lang.t("PEARLS") + ": " + str(pearls)
+	
+	settings_btn.text = Lang.t("SETTINGS")
+	pause_btn.text = Lang.t("PAUSE")
+	_update_free_pearls_button()
+	_update_booster_buttons()
+	_update_settings_buttons()
+	
+	settings_title.text = Lang.t("SETTINGS_TITLE")
+	close_settings_btn.text = Lang.t("CLOSE")
+	
+	pause_title.text = Lang.t("PAUSE_TITLE")
+	resume_btn.text = Lang.t("RESUME")
+	pause_restart_btn.text = Lang.t("RESTART_GAME")
+	
+	gameover_title.text = Lang.t("NEW_RECORD") if is_new_record else Lang.t("GAME_OVER")
+	gameover_stats.text = Lang.t("GO_STATS") % [score, best_score, pearls]
+	revive_ad_button.text = Lang.t("REVIVE_AD")
+	revive_button.text = Lang.t("REVIVE_PEARLS") % COST_REVIVE
+	go_restart_btn.text = Lang.t("PLAY_AGAIN")
+
 # --- НАСТРОЙКИ И ПАУЗА ---
 
 func _update_settings_buttons() -> void:
-	sound_btn.text = "Звук: Выкл" if sfx.muted else "Звук: Вкл"
-	vibration_btn.text = "Вибрация: Вкл" if sfx.vibration_enabled else "Вибрация: Выкл"
-	speed_btn.text = "Падение: " + FALL_SPEED_NAMES[fall_speed_index]
+	sound_btn.text = Lang.t("SOUND_OFF") if sfx.muted else Lang.t("SOUND_ON")
+	vibration_btn.text = Lang.t("VIBRATION_ON") if sfx.vibration_enabled else Lang.t("VIBRATION_OFF")
+	speed_btn.text = Lang.t("FALL_SPEED") + ": " + Lang.t(FALL_SPEED_KEYS[fall_speed_index])
+	lang_btn.text = Lang.t("LANGUAGE") + ": " + Lang.get_language_name()
 
 func _on_settings_toggled() -> void:
 	if is_game_over:
@@ -354,6 +392,11 @@ func _on_fall_speed_pressed() -> void:
 		if child is Creature:
 			child.gravity_scale = scale_val
 	_update_settings_buttons()
+	_save_progress()
+
+func _on_language_pressed() -> void:
+	Lang.next_language()
+	_refresh_texts()
 	_save_progress()
 
 func _on_pause_toggled() -> void:
@@ -437,12 +480,17 @@ func _draw() -> void:
 		var r = Creature.RADII[current_level]
 		_draw_creature_preview(Vector2(aim_x, SPAWN_Y), current_level, r)
 
-	var evo_y = 1770.0
+	# Таблица эволюции между аквариумом и кнопками бустеров
+	var evo_y = 1640.0
+	var evo_rect = Rect2(WALL_LEFT, evo_y - 34.0, WALL_RIGHT - WALL_LEFT, 68.0)
+	draw_rect(evo_rect, Color(0.04, 0.16, 0.28, 0.55), true)
+	draw_rect(evo_rect, Color(0.35, 0.82, 1.0, 0.35), false, 2.0)
+
 	var count = Creature.RADII.size()
-	var step = 840.0 / float(count)
+	var step = (WALL_RIGHT - WALL_LEFT - 16.0) / float(count)
 	for i in range(count):
-		var ex = WALL_LEFT + step * (i + 0.5)
-		var icon_r = lerpf(15.0, 26.0, float(i) / float(count - 1))
+		var ex = WALL_LEFT + 8.0 + step * (i + 0.5)
+		var icon_r = lerpf(14.0, 24.0, float(i) / float(count - 1))
 		_draw_creature_preview(Vector2(ex, evo_y), i, icon_r)
 
 func _draw_aquarium_glass() -> void:
@@ -489,19 +537,19 @@ func _spawn_creature(pos: Vector2, lvl: int) -> void:
 func _on_creature_merged(pos: Vector2, next_lvl: int) -> void:
 	var pts = POINTS[next_lvl]
 	score += pts
-	score_label.text = "Очки: " + str(score)
+	score_label.text = Lang.t("SCORE") + ": " + str(score)
 	
 	var need_save = false
 	if score > best_score:
 		best_score = score
 		is_new_record = true
-		best_score_label.text = "Рекорд: " + str(best_score)
+		best_score_label.text = Lang.t("BEST") + ": " + str(best_score)
 		need_save = true
 		
 	var earned_pearls = PEARL_REWARDS[next_lvl]
 	if earned_pearls > 0:
 		pearls += earned_pearls
-		pearls_label.text = "Жемчуг: " + str(pearls)
+		pearls_label.text = Lang.t("PEARLS") + ": " + str(pearls)
 		_update_booster_buttons()
 		need_save = true
 		
@@ -518,7 +566,7 @@ func _spend_pearls(amount: int) -> bool:
 	if pearls < amount:
 		return false
 	pearls -= amount
-	pearls_label.text = "Жемчуг: " + str(pearls)
+	pearls_label.text = Lang.t("PEARLS") + ": " + str(pearls)
 	_save_progress()
 	return true
 
@@ -531,11 +579,11 @@ func _update_free_pearls_button() -> void:
 		var wait_sec = int(ceil(AD_PEARLS_WINDOW - (now - ad_pearls_timestamps[0])))
 		var mins = wait_sec / 60
 		var secs = wait_sec % 60
-		free_pearls_btn.text = "Через %d:%02d" % [mins, secs]
+		free_pearls_btn.text = Lang.t("WAIT_TIME") % [mins, secs]
 		free_pearls_btn.disabled = true
 	else:
 		var left = AD_PEARLS_LIMIT - ad_pearls_timestamps.size()
-		free_pearls_btn.text = "+%d ж. (Реклама %d/%d)" % [AD_PEARLS_REWARD, left, AD_PEARLS_LIMIT]
+		free_pearls_btn.text = Lang.t("FREE_PEARLS_AD") % [AD_PEARLS_REWARD, left, AD_PEARLS_LIMIT]
 		free_pearls_btn.disabled = is_game_over
 
 func _on_free_pearls_pressed() -> void:
@@ -544,15 +592,15 @@ func _on_free_pearls_pressed() -> void:
 	is_aiming = false
 	AdsManager.show_rewarded(
 		func():
-			_grant_ad_pearls(AD_PEARLS_REWARD, "+%d ж." % AD_PEARLS_REWARD),
+			_grant_ad_pearls(AD_PEARLS_REWARD, Lang.t("GRANT_PEARLS") % AD_PEARLS_REWARD),
 		func():
-			_grant_ad_pearls(AD_PEARLS_FALLBACK, "Нет рекламы: +%d ж." % AD_PEARLS_FALLBACK)
+			_grant_ad_pearls(AD_PEARLS_FALLBACK, Lang.t("NO_AD_PEARLS") % AD_PEARLS_FALLBACK)
 	)
 
 func _grant_ad_pearls(amount: int, msg: String) -> void:
 	ad_pearls_timestamps.append(Time.get_ticks_msec() / 1000.0)
 	pearls += amount
-	pearls_label.text = "Жемчуг: " + str(pearls)
+	pearls_label.text = Lang.t("PEARLS") + ": " + str(pearls)
 	_save_progress()
 	_update_booster_buttons()
 	_update_free_pearls_button()
@@ -578,27 +626,27 @@ func _show_toast(msg: String) -> void:
 
 func _update_booster_buttons() -> void:
 	if whirlpool_count > 0:
-		whirlpool_btn.text = "Сеть (" + str(whirlpool_count) + ")"
+		whirlpool_btn.text = Lang.t("NET_COUNT") % whirlpool_count
 		whirlpool_btn.disabled = is_game_over
 	else:
-		whirlpool_btn.text = "Сеть (+" + str(COST_WHIRLPOOL) + " ж.)"
+		whirlpool_btn.text = Lang.t("NET_BUY") % COST_WHIRLPOOL
 		whirlpool_btn.disabled = is_game_over or pearls < COST_WHIRLPOOL
 
 	if is_lightning_mode:
-		lightning_btn.text = "Кликни шар!"
+		lightning_btn.text = Lang.t("TAP_ORB")
 		lightning_btn.disabled = is_game_over
 	elif lightning_count > 0:
-		lightning_btn.text = "Молния (" + str(lightning_count) + ")"
+		lightning_btn.text = Lang.t("LIGHTNING_COUNT") % lightning_count
 		lightning_btn.disabled = is_game_over
 	else:
-		lightning_btn.text = "Молния (+" + str(COST_LIGHTNING) + " ж.)"
+		lightning_btn.text = Lang.t("LIGHTNING_BUY") % COST_LIGHTNING
 		lightning_btn.disabled = is_game_over or pearls < COST_LIGHTNING
 
 	if geyser_count > 0:
-		geyser_btn.text = "Гейзер (" + str(geyser_count) + ")"
+		geyser_btn.text = Lang.t("GEYSER_COUNT") % geyser_count
 		geyser_btn.disabled = is_game_over
 	else:
-		geyser_btn.text = "Гейзер (+" + str(COST_GEYSER) + " ж.)"
+		geyser_btn.text = Lang.t("GEYSER_BUY") % COST_GEYSER
 		geyser_btn.disabled = is_game_over or pearls < COST_GEYSER
 
 func _on_whirlpool_pressed() -> void:
@@ -682,9 +730,9 @@ func _trigger_game_over() -> void:
 	can_drop = false
 	is_lightning_mode = false
 	
-	gameover_title.text = "НОВЫЙ РЕКОРД!" if is_new_record else "ИГРА ОКОНЧЕНА"
-	gameover_stats.text = "Очки: %d\nРекорд: %d\nЖемчуг: %d" % [score, best_score, pearls]
-	revive_button.text = "Продолжить (%d ж.)" % COST_REVIVE
+	gameover_title.text = Lang.t("NEW_RECORD") if is_new_record else Lang.t("GAME_OVER")
+	gameover_stats.text = Lang.t("GO_STATS") % [score, best_score, pearls]
+	revive_button.text = Lang.t("REVIVE_PEARLS") % COST_REVIVE
 	revive_button.disabled = pearls < COST_REVIVE
 	gameover_overlay.visible = true
 	
@@ -771,8 +819,8 @@ func _load_progress() -> void:
 		sfx.muted = config.get_value("settings", "muted", false)
 		sfx.vibration_enabled = config.get_value("settings", "vibration", true)
 		fall_speed_index = clamp(config.get_value("settings", "fall_speed", 1), 0, FALL_SPEED_SCALES.size() - 1)
-	best_score_label.text = "Рекорд: " + str(best_score)
-	pearls_label.text = "Жемчуг: " + str(pearls)
+	best_score_label.text = Lang.t("BEST") + ": " + str(best_score)
+	pearls_label.text = Lang.t("PEARLS") + ": " + str(pearls)
 
 func _save_progress() -> void:
 	var config = ConfigFile.new()
@@ -781,4 +829,5 @@ func _save_progress() -> void:
 	config.set_value("settings", "muted", sfx.muted)
 	config.set_value("settings", "vibration", sfx.vibration_enabled)
 	config.set_value("settings", "fall_speed", fall_speed_index)
+	config.set_value("settings", "language", Lang.current_lang)
 	config.save(SAVE_PATH)

@@ -17,6 +17,7 @@ config/icon="res://icon.svg"
 
 [autoload]
 
+Lang="*uid://dhiibk6n53njx"
 AdsManager="*uid://c3plw5gkn4mi"
 
 [display]
@@ -28,6 +29,10 @@ window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep_width"
 window/handheld/orientation=1
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/admob/plugin.cfg")
 
 [gui]
 
