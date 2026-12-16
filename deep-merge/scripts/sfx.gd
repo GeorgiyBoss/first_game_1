@@ -3,6 +3,7 @@ extends Node
 const MIX_RATE = 22050
 
 var muted: bool = false
+var vibration_enabled: bool = true
 
 var snd_drop: AudioStreamWAV
 var snd_merge: AudioStreamWAV
@@ -16,28 +17,27 @@ func _ready() -> void:
 	snd_gameover = _make_bubble(300.0, 110.0, 0.45, 0.45)
 
 func play_drop() -> void:
-	if muted:
-		return
-	_play(snd_drop, randf_range(0.95, 1.05), -4.0)
+	if not muted:
+		_play(snd_drop, randf_range(0.95, 1.05), -4.0)
 
 func play_merge(level: int) -> void:
-	if muted:
-		return
-	var pitch = clamp(0.85 + level * 0.08, 0.85, 1.8)
-	_play(snd_merge, pitch, -2.0)
-	Input.vibrate_handheld(25)
+	if not muted:
+		var pitch = clamp(0.85 + level * 0.08, 0.85, 1.8)
+		_play(snd_merge, pitch, -2.0)
+	if vibration_enabled:
+		Input.vibrate_handheld(25)
 
 func play_booster() -> void:
-	if muted:
-		return
-	_play(snd_booster, 1.0, -2.0)
-	Input.vibrate_handheld(45)
+	if not muted:
+		_play(snd_booster, 1.0, -2.0)
+	if vibration_enabled:
+		Input.vibrate_handheld(45)
 
 func play_game_over() -> void:
-	if muted:
-		return
-	_play(snd_gameover, 1.0, 0.0)
-	Input.vibrate_handheld(120)
+	if not muted:
+		_play(snd_gameover, 1.0, 0.0)
+	if vibration_enabled:
+		Input.vibrate_handheld(120)
 
 func _play(stream: AudioStream, pitch: float, volume_db: float) -> void:
 	var p = AudioStreamPlayer.new()

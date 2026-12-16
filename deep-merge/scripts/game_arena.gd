@@ -10,22 +10,33 @@ const WALL_BOTTOM = 1580.0
 const DANGER_Y = 500.0
 
 # Вертикальные границы рабочей зоны касания (защита от случайных бросков по UI)
-const PLAY_AREA_TOP = 180.0
+const PLAY_AREA_TOP = 200.0
 const PLAY_AREA_BOTTOM = 1620.0
 
 const POINTS = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
+const PEARL_REWARDS = [0, 0, 0, 0, 0, 0, 1, 2, 3, 5, 10]
+
+# Настройки скорости падения (множитель гравитации)
+const FALL_SPEED_NAMES = ["Медленно", "Обычная", "Быстро"]
+const FALL_SPEED_SCALES = [0.7, 1.0, 1.4]
 
 const SAVE_PATH = "user://savegame.cfg"
 
-# Цены в жемчуге
+# Цены в жемчуге и награды за рекламу
 const COST_WHIRLPOOL = 5
 const COST_LIGHTNING = 8
 const COST_GEYSER = 6
 const COST_REVIVE = 15
+const AD_PEARLS_REWARD = 10
+const AD_PEARLS_FALLBACK = 3
+const AD_PEARLS_LIMIT = 2
+const AD_PEARLS_WINDOW = 300.0 # 5 минут в секундах
 
 var best_score: int = 0
 var pearls: int = 0
 var is_new_record: bool = false
+var fall_speed_index: int = 1
+var ad_pearls_timestamps: Array[float] = []
 
 @onready var best_score_label: Label = $UI/BestScoreLabel
 @onready var pearls_label: Label = $UI/PearlsLabel
@@ -44,6 +55,7 @@ var can_drop: bool = true
 var is_aiming: bool = false
 var is_game_over: bool = false
 var is_paused: bool = false
+var is_settings_open: bool = false
 var aim_x: float = 540.0
 var danger_timer: float = 0.0
 
@@ -53,13 +65,19 @@ var lightning_count: int = 3
 var geyser_count: int = 3
 var is_lightning_mode: bool = false
 
-# Программный UI (пауза, звук, окно Game Over)
-var sound_btn: Button
+# Программный UI (настройки, пауза, реклама, Game Over)
+var settings_btn: Button
 var pause_btn: Button
+var free_pearls_btn: Button
+var settings_overlay: ColorRect
+var sound_btn: Button
+var vibration_btn: Button
+var speed_btn: Button
 var pause_overlay: ColorRect
 var gameover_overlay: ColorRect
 var gameover_title: Label
 var gameover_stats: Label
+var revive_ad_button: Button
 var revive_button: Button
 
 func _ready() -> void:
@@ -76,8 +94,10 @@ func _ready() -> void:
 	current_level = randi_range(0, 3)
 	next_level = randi_range(0, 3)
 	_update_booster_buttons()
+	_update_free_pearls_button()
+	
+	AdsManager.show_banner()
 
-# Красивый стеклянный стиль для любой кнопки
 func _apply_glass_button(btn: Button, accent: Color, radius: int = 20, font_size: int = 28) -> void:
 	var normal = StyleBoxFlat.new()
 	normal.bg_color = Color(accent.r * 0.22, accent.g * 0.22, accent.b * 0.28, 0.78)
@@ -114,24 +134,23 @@ func _apply_glass_button(btn: Button, accent: Color, radius: int = 20, font_size
 	btn.add_theme_color_override("font_disabled_color", Color(0.6, 0.7, 0.8, 0.5))
 
 func _style_all_buttons() -> void:
-	# Кнопки бустеров (каждая со своим акцентом)
 	_apply_glass_button(whirlpool_btn, Color(0.15, 0.82, 0.88), 22, 26)
 	_apply_glass_button(lightning_btn, Color(1.0, 0.78, 0.22), 22, 26)
 	_apply_glass_button(geyser_btn, Color(0.28, 0.65, 1.0), 22, 26)
 
-	# Верхние кнопки Звук и Пауза
-	_apply_glass_button(sound_btn, Color(0.35, 0.78, 1.0), 18, 24)
+	_apply_glass_button(settings_btn, Color(0.35, 0.78, 1.0), 18, 24)
 	_apply_glass_button(pause_btn, Color(0.35, 0.78, 1.0), 18, 24)
+	_apply_glass_button(free_pearls_btn, Color(1.0, 0.78, 0.22), 16, 22)
 
 func _build_extra_ui() -> void:
-	# 1. Кнопки Звук и Пауза вверху экрана
-	sound_btn = Button.new()
-	sound_btn.position = Vector2(510, 52)
-	sound_btn.size = Vector2(165, 70)
-	sound_btn.process_mode = Node.PROCESS_MODE_ALWAYS
-	sound_btn.pressed.connect(_on_sound_toggled)
-	$UI.add_child(sound_btn)
-	_update_sound_button()
+	# 1. Верхние кнопки: Настройки, Пауза и +Жемчуг за рекламу
+	settings_btn = Button.new()
+	settings_btn.text = "Настройки"
+	settings_btn.position = Vector2(510, 52)
+	settings_btn.size = Vector2(165, 70)
+	settings_btn.process_mode = Node.PROCESS_MODE_ALWAYS
+	settings_btn.pressed.connect(_on_settings_toggled)
+	$UI.add_child(settings_btn)
 
 	pause_btn = Button.new()
 	pause_btn.text = "Пауза"
@@ -141,7 +160,13 @@ func _build_extra_ui() -> void:
 	pause_btn.pressed.connect(_on_pause_toggled)
 	$UI.add_child(pause_btn)
 
-	# Общий стиль для карточек Паузы и Game Over
+	free_pearls_btn = Button.new()
+	free_pearls_btn.position = Vector2(510, 132)
+	free_pearls_btn.size = Vector2(315, 56)
+	free_pearls_btn.pressed.connect(_on_free_pearls_pressed)
+	$UI.add_child(free_pearls_btn)
+
+	# Общий стиль для карточек
 	var card_style = StyleBoxFlat.new()
 	card_style.bg_color = Color(0.04, 0.13, 0.24, 0.96)
 	card_style.border_color = Color(0.3, 0.82, 1.0, 0.75)
@@ -150,7 +175,60 @@ func _build_extra_ui() -> void:
 	card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
 	card_style.shadow_size = 18
 
-	# 2. Оверлей Паузы
+	# 2. Оверлей Настроек
+	settings_overlay = ColorRect.new()
+	settings_overlay.color = Color(0.0, 0.03, 0.08, 0.76)
+	settings_overlay.size = Vector2(1080, 2600)
+	settings_overlay.visible = false
+	settings_overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	$UI.add_child(settings_overlay)
+
+	var settings_card = Panel.new()
+	settings_card.position = Vector2(165, 520)
+	settings_card.size = Vector2(750, 650)
+	settings_card.add_theme_stylebox_override("panel", card_style)
+	settings_overlay.add_child(settings_card)
+
+	var settings_title = Label.new()
+	settings_title.text = "НАСТРОЙКИ"
+	settings_title.position = Vector2(0, 40)
+	settings_title.size = Vector2(750, 70)
+	settings_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	settings_title.add_theme_font_size_override("font_size", 48)
+	settings_card.add_child(settings_title)
+
+	sound_btn = Button.new()
+	sound_btn.position = Vector2(105, 145)
+	sound_btn.size = Vector2(540, 92)
+	sound_btn.pressed.connect(_on_sound_toggled)
+	_apply_glass_button(sound_btn, Color(0.25, 0.78, 1.0), 22, 32)
+	settings_card.add_child(sound_btn)
+
+	vibration_btn = Button.new()
+	vibration_btn.position = Vector2(105, 260)
+	vibration_btn.size = Vector2(540, 92)
+	vibration_btn.pressed.connect(_on_vibration_toggled)
+	_apply_glass_button(vibration_btn, Color(0.25, 0.78, 1.0), 22, 32)
+	settings_card.add_child(vibration_btn)
+
+	speed_btn = Button.new()
+	speed_btn.position = Vector2(105, 375)
+	speed_btn.size = Vector2(540, 92)
+	speed_btn.pressed.connect(_on_fall_speed_pressed)
+	_apply_glass_button(speed_btn, Color(0.2, 0.85, 0.7), 22, 32)
+	settings_card.add_child(speed_btn)
+
+	var close_settings_btn = Button.new()
+	close_settings_btn.text = "Закрыть"
+	close_settings_btn.position = Vector2(175, 515)
+	close_settings_btn.size = Vector2(400, 90)
+	close_settings_btn.pressed.connect(_on_settings_toggled)
+	_apply_glass_button(close_settings_btn, Color(1.0, 0.78, 0.22), 22, 34)
+	settings_card.add_child(close_settings_btn)
+
+	_update_settings_buttons()
+
+	# 3. Оверлей Паузы
 	pause_overlay = ColorRect.new()
 	pause_overlay.color = Color(0.0, 0.03, 0.08, 0.72)
 	pause_overlay.size = Vector2(1080, 2600)
@@ -188,7 +266,7 @@ func _build_extra_ui() -> void:
 	_apply_glass_button(pause_restart_btn, Color(0.35, 0.72, 1.0), 22, 34)
 	pause_card.add_child(pause_restart_btn)
 
-	# 3. Оверлей Game Over
+	# 4. Оверлей Game Over
 	gameover_overlay = ColorRect.new()
 	gameover_overlay.color = Color(0.0, 0.03, 0.08, 0.78)
 	gameover_overlay.size = Vector2(1080, 2600)
@@ -196,51 +274,90 @@ func _build_extra_ui() -> void:
 	$UI.add_child(gameover_overlay)
 
 	var go_card = Panel.new()
-	go_card.position = Vector2(165, 560)
-	go_card.size = Vector2(750, 620)
+	go_card.position = Vector2(165, 500)
+	go_card.size = Vector2(750, 700)
 	go_card.add_theme_stylebox_override("panel", card_style)
 	gameover_overlay.add_child(go_card)
 
 	gameover_title = Label.new()
 	gameover_title.text = "ИГРА ОКОНЧЕНА"
-	gameover_title.position = Vector2(0, 40)
+	gameover_title.position = Vector2(0, 35)
 	gameover_title.size = Vector2(750, 75)
 	gameover_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gameover_title.add_theme_font_size_override("font_size", 48)
 	go_card.add_child(gameover_title)
 
 	gameover_stats = Label.new()
-	gameover_stats.position = Vector2(0, 140)
-	gameover_stats.size = Vector2(750, 170)
+	gameover_stats.position = Vector2(0, 125)
+	gameover_stats.size = Vector2(750, 165)
 	gameover_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gameover_stats.add_theme_font_size_override("font_size", 36)
 	go_card.add_child(gameover_stats)
 
+	revive_ad_button = Button.new()
+	revive_ad_button.text = "Продолжить (Реклама)"
+	revive_ad_button.position = Vector2(125, 315)
+	revive_ad_button.size = Vector2(500, 95)
+	revive_ad_button.pressed.connect(_on_revive_ad_pressed)
+	_apply_glass_button(revive_ad_button, Color(0.2, 0.88, 0.55), 22, 32)
+	go_card.add_child(revive_ad_button)
+
 	revive_button = Button.new()
-	revive_button.position = Vector2(125, 345)
-	revive_button.size = Vector2(500, 100)
+	revive_button.position = Vector2(125, 435)
+	revive_button.size = Vector2(500, 95)
 	revive_button.pressed.connect(_on_revive_pressed)
 	_apply_glass_button(revive_button, Color(1.0, 0.78, 0.22), 22, 32)
 	go_card.add_child(revive_button)
 
 	var go_restart_btn = Button.new()
 	go_restart_btn.text = "Играть снова"
-	go_restart_btn.position = Vector2(125, 470)
-	go_restart_btn.size = Vector2(500, 100)
+	go_restart_btn.position = Vector2(125, 555)
+	go_restart_btn.size = Vector2(500, 95)
 	go_restart_btn.pressed.connect(_on_restart_pressed)
 	_apply_glass_button(go_restart_btn, Color(0.25, 0.75, 1.0), 22, 34)
 	go_card.add_child(go_restart_btn)
 
-func _update_sound_button() -> void:
+# --- НАСТРОЙКИ И ПАУЗА ---
+
+func _update_settings_buttons() -> void:
 	sound_btn.text = "Звук: Выкл" if sfx.muted else "Звук: Вкл"
+	vibration_btn.text = "Вибрация: Вкл" if sfx.vibration_enabled else "Вибрация: Выкл"
+	speed_btn.text = "Падение: " + FALL_SPEED_NAMES[fall_speed_index]
+
+func _on_settings_toggled() -> void:
+	if is_game_over:
+		return
+	is_aiming = false
+	is_settings_open = not is_settings_open
+	if is_settings_open:
+		is_paused = false
+		pause_overlay.visible = false
+	settings_overlay.visible = is_settings_open
+	get_tree().paused = is_settings_open or is_paused
 
 func _on_sound_toggled() -> void:
 	sfx.muted = not sfx.muted
-	_update_sound_button()
+	_update_settings_buttons()
+	_save_progress()
+
+func _on_vibration_toggled() -> void:
+	sfx.vibration_enabled = not sfx.vibration_enabled
+	_update_settings_buttons()
+	_save_progress()
+	if sfx.vibration_enabled:
+		Input.vibrate_handheld(30)
+
+func _on_fall_speed_pressed() -> void:
+	fall_speed_index = (fall_speed_index + 1) % FALL_SPEED_SCALES.size()
+	var scale_val = FALL_SPEED_SCALES[fall_speed_index]
+	for child in get_children():
+		if child is Creature:
+			child.gravity_scale = scale_val
+	_update_settings_buttons()
 	_save_progress()
 
 func _on_pause_toggled() -> void:
-	if is_game_over:
+	if is_game_over or is_settings_open:
 		return
 	is_aiming = false
 	is_paused = not is_paused
@@ -252,12 +369,13 @@ func _clamp_aim_x(raw_x: float) -> float:
 	return clamp(raw_x, WALL_LEFT + r + 8.0, WALL_RIGHT - r - 8.0)
 
 func _process(delta: float) -> void:
-	if is_game_over or is_paused:
+	_update_free_pearls_button()
+	
+	if is_game_over or is_paused or is_settings_open:
 		return
 	
 	aim_x = _clamp_aim_x(aim_x)
 	
-	# Проверка переполнения аквариума
 	var over_line = false
 	for child in get_children():
 		if child is Creature and child.age > 1.5:
@@ -275,7 +393,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_game_over or is_paused:
+	if is_game_over or is_paused or is_settings_open:
 		return
 		
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -298,7 +416,6 @@ func _unhandled_input(event: InputEvent) -> void:
 func _draw() -> void:
 	_draw_aquarium_glass()
 	
-	# Пунктирная линия опасности
 	var danger_alpha = 0.25 if danger_timer == 0.0 else 0.9
 	draw_dashed_line(
 		Vector2(WALL_LEFT + 14.0, DANGER_Y),
@@ -308,36 +425,30 @@ func _draw() -> void:
 		18.0
 	)
 	
-	# Превью следующего шара (в стеклянном пузыре)
 	var next_pos = Vector2(930, 120)
 	draw_circle(next_pos, 72, Color(0.08, 0.32, 0.52, 0.35))
 	draw_arc(next_pos, 72, 0, TAU, 36, Color(0.45, 0.88, 1.0, 0.65), 3.5)
 	draw_arc(next_pos, 64, -2.5, -1.2, 16, Color(1.0, 1.0, 1.0, 0.35), 3.0)
 	_draw_creature_preview(next_pos, next_level, min(Creature.RADII[next_level], 55))
 	
-	# Шар над аквариумом и линия прицела (линия видна только во время касания)
 	if can_drop and not is_game_over and not is_lightning_mode:
 		if is_aiming:
 			draw_dashed_line(Vector2(aim_x, SPAWN_Y), Vector2(aim_x, WALL_BOTTOM - 8.0), Color(0.85, 0.97, 1.0, 0.4), 3.0, 14.0)
 		var r = Creature.RADII[current_level]
 		_draw_creature_preview(Vector2(aim_x, SPAWN_Y), current_level, r)
 
-	# Шкала эволюции под кнопками бустеров (все 11 уровней)
-	var evo_y = 1865.0
+	var evo_y = 1770.0
 	var count = Creature.RADII.size()
 	var step = 840.0 / float(count)
 	for i in range(count):
 		var ex = WALL_LEFT + step * (i + 0.5)
-		var icon_r = lerpf(16.0, 28.0, float(i) / float(count - 1))
+		var icon_r = lerpf(15.0, 26.0, float(i) / float(count - 1))
 		_draw_creature_preview(Vector2(ex, evo_y), i, icon_r)
 
 func _draw_aquarium_glass() -> void:
 	var tank_rect = Rect2(WALL_LEFT, WALL_TOP, WALL_RIGHT - WALL_LEFT, WALL_BOTTOM - WALL_TOP)
-	
-	# 1. Полупрозрачная толща воды внутри аквариума
 	draw_rect(tank_rect, Color(0.06, 0.28, 0.46, 0.18), true)
 	
-	# 2. Мягкое внешнее свечение стенок (П-образный контур, открытый сверху)
 	var wall_pts = PackedVector2Array([
 		Vector2(WALL_LEFT, WALL_TOP),
 		Vector2(WALL_LEFT, WALL_BOTTOM),
@@ -348,35 +459,10 @@ func _draw_aquarium_glass() -> void:
 	draw_polyline(wall_pts, Color(0.45, 0.88, 1.0, 0.55), 7.0, true)
 	draw_polyline(wall_pts, Color(0.85, 0.98, 1.0, 0.75), 2.5, true)
 	
-	# 3. Усиленное стеклянное дно
-	draw_line(
-		Vector2(WALL_LEFT - 4.0, WALL_BOTTOM + 6.0),
-		Vector2(WALL_RIGHT + 4.0, WALL_BOTTOM + 6.0),
-		Color(0.2, 0.65, 0.9, 0.45),
-		10.0
-	)
-	
-	# 4. Вертикальные блики на стекле слева и справа
-	draw_line(
-		Vector2(WALL_LEFT + 14.0, WALL_TOP + 60.0),
-		Vector2(WALL_LEFT + 14.0, WALL_BOTTOM - 90.0),
-		Color(0.85, 0.98, 1.0, 0.18),
-		5.0
-	)
-	draw_line(
-		Vector2(WALL_LEFT + 26.0, WALL_TOP + 120.0),
-		Vector2(WALL_LEFT + 26.0, WALL_TOP + 420.0),
-		Color(1.0, 1.0, 1.0, 0.12),
-		3.0
-	)
-	draw_line(
-		Vector2(WALL_RIGHT - 14.0, WALL_TOP + 90.0),
-		Vector2(WALL_RIGHT - 14.0, WALL_BOTTOM - 140.0),
-		Color(0.85, 0.98, 1.0, 0.12),
-		4.0
-	)
-	
-	# 5. Аккуратные стеклянные «бортики» на верхних краях стенок
+	draw_line(Vector2(WALL_LEFT - 4.0, WALL_BOTTOM + 6.0), Vector2(WALL_RIGHT + 4.0, WALL_BOTTOM + 6.0), Color(0.2, 0.65, 0.9, 0.45), 10.0)
+	draw_line(Vector2(WALL_LEFT + 14.0, WALL_TOP + 60.0), Vector2(WALL_LEFT + 14.0, WALL_BOTTOM - 90.0), Color(0.85, 0.98, 1.0, 0.18), 5.0)
+	draw_line(Vector2(WALL_LEFT + 26.0, WALL_TOP + 120.0), Vector2(WALL_LEFT + 26.0, WALL_TOP + 420.0), Color(1.0, 1.0, 1.0, 0.12), 3.0)
+	draw_line(Vector2(WALL_RIGHT - 14.0, WALL_TOP + 90.0), Vector2(WALL_RIGHT - 14.0, WALL_BOTTOM - 140.0), Color(0.85, 0.98, 1.0, 0.12), 4.0)
 	draw_circle(Vector2(WALL_LEFT, WALL_TOP), 6.0, Color(0.7, 0.95, 1.0, 0.75))
 	draw_circle(Vector2(WALL_RIGHT, WALL_TOP), 6.0, Color(0.7, 0.95, 1.0, 0.75))
 
@@ -395,6 +481,7 @@ func _drop_creature() -> void:
 func _spawn_creature(pos: Vector2, lvl: int) -> void:
 	var c = CREATURE_SCENE.instantiate()
 	c.level = lvl
+	c.gravity_scale = FALL_SPEED_SCALES[fall_speed_index]
 	c.global_position = pos
 	c.merged.connect(_on_creature_merged)
 	call_deferred("add_child", c)
@@ -411,9 +498,9 @@ func _on_creature_merged(pos: Vector2, next_lvl: int) -> void:
 		best_score_label.text = "Рекорд: " + str(best_score)
 		need_save = true
 		
-	# Начисляем жемчуг за слияние крупных существ (от уровня 4 и выше)
-	if next_lvl >= 4:
-		pearls += next_lvl - 3
+	var earned_pearls = PEARL_REWARDS[next_lvl]
+	if earned_pearls > 0:
+		pearls += earned_pearls
 		pearls_label.text = "Жемчуг: " + str(pearls)
 		_update_booster_buttons()
 		need_save = true
@@ -425,7 +512,7 @@ func _on_creature_merged(pos: Vector2, next_lvl: int) -> void:
 	_spawn_merge_effects(pos, next_lvl, pts)
 	sfx.play_merge(next_lvl)
 
-# --- МЕХАНИКА БУСТЕРОВ И ЭКОНОМИКА ---
+# --- МЕХАНИКА БУСТЕРОВ, РЕКЛАМЫ И ЭКОНОМИКИ ---
 
 func _spend_pearls(amount: int) -> bool:
 	if pearls < amount:
@@ -435,8 +522,61 @@ func _spend_pearls(amount: int) -> bool:
 	_save_progress()
 	return true
 
+func _update_free_pearls_button() -> void:
+	var now = Time.get_ticks_msec() / 1000.0
+	while not ad_pearls_timestamps.is_empty() and now - ad_pearls_timestamps[0] >= AD_PEARLS_WINDOW:
+		ad_pearls_timestamps.pop_front()
+		
+	if ad_pearls_timestamps.size() >= AD_PEARLS_LIMIT:
+		var wait_sec = int(ceil(AD_PEARLS_WINDOW - (now - ad_pearls_timestamps[0])))
+		var mins = wait_sec / 60
+		var secs = wait_sec % 60
+		free_pearls_btn.text = "Через %d:%02d" % [mins, secs]
+		free_pearls_btn.disabled = true
+	else:
+		var left = AD_PEARLS_LIMIT - ad_pearls_timestamps.size()
+		free_pearls_btn.text = "+%d ж. (Реклама %d/%d)" % [AD_PEARLS_REWARD, left, AD_PEARLS_LIMIT]
+		free_pearls_btn.disabled = is_game_over
+
+func _on_free_pearls_pressed() -> void:
+	if is_game_over or is_paused or is_settings_open or ad_pearls_timestamps.size() >= AD_PEARLS_LIMIT:
+		return
+	is_aiming = false
+	AdsManager.show_rewarded(
+		func():
+			_grant_ad_pearls(AD_PEARLS_REWARD, "+%d ж." % AD_PEARLS_REWARD),
+		func():
+			_grant_ad_pearls(AD_PEARLS_FALLBACK, "Нет рекламы: +%d ж." % AD_PEARLS_FALLBACK)
+	)
+
+func _grant_ad_pearls(amount: int, msg: String) -> void:
+	ad_pearls_timestamps.append(Time.get_ticks_msec() / 1000.0)
+	pearls += amount
+	pearls_label.text = "Жемчуг: " + str(pearls)
+	_save_progress()
+	_update_booster_buttons()
+	_update_free_pearls_button()
+	sfx.play_booster()
+	_show_toast(msg)
+
+func _show_toast(msg: String) -> void:
+	var toast = Label.new()
+	toast.text = msg
+	toast.position = Vector2(140, 220)
+	toast.size = Vector2(800, 60)
+	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast.add_theme_font_size_override("font_size", 34)
+	toast.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))
+	toast.add_theme_color_override("font_outline_color", Color(0.05, 0.12, 0.22))
+	toast.add_theme_constant_override("outline_size", 6)
+	$UI.add_child(toast)
+	
+	var tween = create_tween().set_parallel(true)
+	tween.tween_property(toast, "position:y", toast.position.y - 50.0, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(toast, "modulate:a", 0.0, 1.4)
+	tween.chain().tween_callback(toast.queue_free)
+
 func _update_booster_buttons() -> void:
-	# Сеть
 	if whirlpool_count > 0:
 		whirlpool_btn.text = "Сеть (" + str(whirlpool_count) + ")"
 		whirlpool_btn.disabled = is_game_over
@@ -444,7 +584,6 @@ func _update_booster_buttons() -> void:
 		whirlpool_btn.text = "Сеть (+" + str(COST_WHIRLPOOL) + " ж.)"
 		whirlpool_btn.disabled = is_game_over or pearls < COST_WHIRLPOOL
 
-	# Молния
 	if is_lightning_mode:
 		lightning_btn.text = "Кликни шар!"
 		lightning_btn.disabled = is_game_over
@@ -455,7 +594,6 @@ func _update_booster_buttons() -> void:
 		lightning_btn.text = "Молния (+" + str(COST_LIGHTNING) + " ж.)"
 		lightning_btn.disabled = is_game_over or pearls < COST_LIGHTNING
 
-	# Гейзер
 	if geyser_count > 0:
 		geyser_btn.text = "Гейзер (" + str(geyser_count) + ")"
 		geyser_btn.disabled = is_game_over
@@ -464,7 +602,7 @@ func _update_booster_buttons() -> void:
 		geyser_btn.disabled = is_game_over or pearls < COST_GEYSER
 
 func _on_whirlpool_pressed() -> void:
-	if is_game_over or is_paused:
+	if is_game_over or is_paused or is_settings_open:
 		return
 	is_aiming = false
 	if whirlpool_count <= 0:
@@ -492,7 +630,7 @@ func _on_whirlpool_pressed() -> void:
 	_update_booster_buttons()
 
 func _on_lightning_pressed() -> void:
-	if is_game_over or is_paused:
+	if is_game_over or is_paused or is_settings_open:
 		return
 	is_aiming = false
 	if lightning_count <= 0:
@@ -521,7 +659,7 @@ func _try_strike_lightning(click_pos: Vector2) -> void:
 					return
 
 func _on_geyser_pressed() -> void:
-	if is_game_over or is_paused:
+	if is_game_over or is_paused or is_settings_open:
 		return
 	is_aiming = false
 	if geyser_count <= 0:
@@ -553,9 +691,7 @@ func _trigger_game_over() -> void:
 	sfx.play_game_over()
 	_update_booster_buttons()
 
-func _on_revive_pressed() -> void:
-	if not _spend_pearls(COST_REVIVE):
-		return
+func _do_revive() -> void:
 	for child in get_children():
 		if child is Creature and child.global_position.y < DANGER_Y + 350.0:
 			child.is_merging = true
@@ -567,9 +703,18 @@ func _on_revive_pressed() -> void:
 	sfx.play_booster()
 	_update_booster_buttons()
 
+func _on_revive_pressed() -> void:
+	if _spend_pearls(COST_REVIVE):
+		_do_revive()
+
+func _on_revive_ad_pressed() -> void:
+	AdsManager.show_rewarded(_do_revive)
+
 func _on_restart_pressed() -> void:
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	AdsManager.show_interstitial(func():
+		get_tree().reload_current_scene()
+	)
 
 func _spawn_merge_effects(pos: Vector2, lvl: int, pts: int) -> void:
 	var particles = CPUParticles2D.new()
@@ -624,6 +769,8 @@ func _load_progress() -> void:
 		best_score = config.get_value("player", "best_score", 0)
 		pearls = config.get_value("player", "pearls", 0)
 		sfx.muted = config.get_value("settings", "muted", false)
+		sfx.vibration_enabled = config.get_value("settings", "vibration", true)
+		fall_speed_index = clamp(config.get_value("settings", "fall_speed", 1), 0, FALL_SPEED_SCALES.size() - 1)
 	best_score_label.text = "Рекорд: " + str(best_score)
 	pearls_label.text = "Жемчуг: " + str(pearls)
 
@@ -632,4 +779,6 @@ func _save_progress() -> void:
 	config.set_value("player", "best_score", best_score)
 	config.set_value("player", "pearls", pearls)
 	config.set_value("settings", "muted", sfx.muted)
+	config.set_value("settings", "vibration", sfx.vibration_enabled)
+	config.set_value("settings", "fall_speed", fall_speed_index)
 	config.save(SAVE_PATH)

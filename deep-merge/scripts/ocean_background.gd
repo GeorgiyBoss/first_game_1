@@ -34,7 +34,6 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	# 1. Глубоководный градиент на всю реальную высоту экрана
 	var bg_pts = PackedVector2Array([
 		Vector2(0, 0),
 		Vector2(screen_w, 0),
@@ -49,7 +48,6 @@ func _draw() -> void:
 	])
 	draw_polygon(bg_pts, bg_cols)
 
-	# 2. Колышущиеся лучи света сверху
 	for i in range(4):
 		var sway = sin(time * (0.4 + i * 0.12) + i * 1.7) * 55.0
 		var top_x = 140.0 + i * 260.0 + sway * 0.3
@@ -68,7 +66,6 @@ func _draw() -> void:
 		])
 		draw_polygon(ray_pts, ray_cols)
 
-	# 3. Силуэт морского дна (привязан к самому низу экрана)
 	var floor_pts = PackedVector2Array([
 		Vector2(0, screen_h),
 		Vector2(0, screen_h - 190),
@@ -80,7 +77,6 @@ func _draw() -> void:
 	])
 	draw_colored_polygon(floor_pts, Color(0.01, 0.04, 0.09, 0.9))
 
-	# 4. Всплывающие пузырьки
 	for b in bubbles:
 		var bx = b["x"] + sin(time * 1.4 + b["phase"]) * b["wobble"]
 		var by = b["y"]
